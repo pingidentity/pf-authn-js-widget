@@ -149,7 +149,7 @@ describe('MFA IK 4.2 support', () => {
     });
   });
 
-  describe('P14C-85737 Change Device gating', () => {
+  describe('Change Device gating', () => {
     // The IK formulas: canChangeDevice = changeDevicePermitted && (paired > 1
     // || (paired == 1 && manualPairing)); canForgotDevice (auth screens) =
     // backupAuthEnabled && paired == 1 && oneTimeCount > 0; loose FYD gate =
@@ -183,6 +183,15 @@ describe('MFA IK 4.2 support', () => {
     test('changeDevicePermitted false disables Change Method everywhere', () => {
       const flags = derive([{ id: 'd1' }, { id: 'd3' }], false, false, true);
       expect(flags.canChangeDevice).toBe(false);
+    });
+
+    test('changeDevicePermitted absent (old IK versions) still allows Change Method', () => {
+      // Older IK versions predate the flag on some states. Older widget
+      // releases rendered the change-device affordance unless the flag was
+      // explicitly false, so only an explicit false suppresses the link —
+      // an absent field falls back to the show-by-default behavior.
+      expect(derive([{ id: 'd1' }, { id: 'd3' }], undefined, false, undefined).canChangeDevice).toBe(true);
+      expect(derive([{ id: 'd1' }, { id: 'd3' }], null, false, undefined).canChangeDevice).toBe(true);
     });
 
     test('backupAuthEnabled false disables FYD', () => {
@@ -391,20 +400,47 @@ describe('MFA IK 4.2 support', () => {
       expect(document.querySelector('#pingIdDesktopGen2SpinnerId').style.display).toBe('block');
     });
 
-    test('postPingIdDesktopGen2ActivationRequired cancels pairing on SSO error', () => {
+    test('postPingIdDesktopGen2ActivationRequired cancels pairing on SSO error', async () => {
       const authn = new AuthnWidget('https://localhost:9031');
       Store.prototype.dispatch = jest.fn().mockName('dispatch').mockResolvedValue('42');
+      // The error path now attaches the mapped message after the cancel POST
+      // resolves; mock dispatchErrors (instance level) so the async callback
+      // doesn't notify listeners and trigger a real render in jsdom.
+      jest.spyOn(authn.store, 'dispatchErrors').mockImplementation(() => {});
       window.location.hash = '#pingid_sso_callback?error=notEnrolled';
       Object.defineProperty(window.navigator, 'userAgent', { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15', configurable: true });
 
       authn.postPingIdDesktopGen2ActivationRequired();
+      await Promise.resolve();
+      await Promise.resolve();
 
       expect(Store.prototype.dispatch).toBeCalledWith('POST_FLOW', 'cancelDevicePairing', '{}');
+      expect(authn.store.dispatchErrors).toBeCalledWith(['You are not enrolled for this application.']);
       window.location.hash = '';
+    });
+
+    test('showPingIdDesktopGen2ActivationError cancels pairing and surfaces the mapped message', async () => {
+      // The Authentication API's cancelDevicePairing carries no message (the
+      // HTML template flow posts deviceAuthErrorMessage alongside it — an
+      // HTML-path-only parameter), so the widget attaches the mapped text to
+      // the state the cancel lands on.
+      const authn = new AuthnWidget('https://localhost:9031');
+      Store.prototype.dispatch = jest.fn().mockName('dispatch').mockResolvedValue('42');
+      // Mock (not call-through) so the real dispatchErrors doesn't run — it
+      // notifies listeners, triggering a real render() that requires the
+      // webpack-compiled partials jest can't load.
+      const errorsSpy = jest.spyOn(authn.store, 'dispatchErrors').mockImplementation(() => {});
+
+      authn.showPingIdDesktopGen2ActivationError('canceledByTimeout');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(Store.prototype.dispatch).toBeCalledWith('POST_FLOW', 'cancelDevicePairing', '{}');
+      expect(errorsSpy).toBeCalledWith(['The request timed out. Please try again.']);
     });
   });
 
-  describe('P14C-85737 Change Device click behavior', () => {
+  describe('Change Device click behavior', () => {
     // The link deselects the current device the way the IK templates'
     // unselectDevice() does: POST selectDevice with a blank device id. A GET
     // of the flow would not work from every state (Gen2 assertion has no
@@ -426,7 +462,7 @@ describe('MFA IK 4.2 support', () => {
     });
   });
 
-  describe('P14C-88164 targetApplicationName', () => {
+  describe('targetApplicationName', () => {
     test('widget option flows into template params', () => {
       const authn = new AuthnWidget('https://localhost:9031', { targetApplicationName: 'My App' });
       expect(authn.assets.toTemplateParams().targetApplicationName).toBe('My App');
@@ -435,6 +471,48 @@ describe('MFA IK 4.2 support', () => {
     test('option absent leaves targetApplicationName undefined so the state value wins', () => {
       const authn = new AuthnWidget('https://localhost:9031');
       expect(authn.assets.toTemplateParams().targetApplicationName).toBeUndefined();
+    });
+  });
+
+  describe('pairing target pre-population', () => {
+    // With Pre-Populate (and Restrict) the target field arrives filled and
+    // read-only, so no input event ever fires to run enableSubmit — the
+    // post-render callback gives the gate its one invocation.
+    afterEach(() => {
+      document.body.innerHTML = '';
+    });
+
+    test('pre-populated read-only field enables submit', () => {
+      document.body.innerHTML = '<div id="authnwidget"><form id="AuthnWidgetForm">' +
+        '<input id="email" type="email" name="email" class="text-input text-input required" value="user@example.com" readonly/>' +
+        '<button id="submit" type="submit" disabled>Next</button></form></div>';
+      const authn = new AuthnWidget('https://localhost:9031');
+
+      authn.postPairingTargetRequired();
+
+      expect(document.querySelector('#submit').disabled).toBe(false);
+    });
+
+    test('empty field leaves submit disabled', () => {
+      document.body.innerHTML = '<div id="authnwidget"><form id="AuthnWidgetForm">' +
+        '<input id="email" type="email" name="email" class="text-input text-input required" value=""/>' +
+        '<button id="submit" type="submit" disabled>Next</button></form></div>';
+      const authn = new AuthnWidget('https://localhost:9031');
+
+      authn.postPairingTargetRequired();
+
+      expect(document.querySelector('#submit').disabled).toBe(true);
+    });
+
+    test('invalid phone value leaves submit disabled', () => {
+      document.body.innerHTML = '<div id="authnwidget"><form id="AuthnWidgetForm">' +
+        '<input id="phone" type="tel" name="phone" class="text-input text-input required" value="not-a-phone" readonly/>' +
+        '<button id="submit" type="submit" disabled>Next</button></form></div>';
+      const authn = new AuthnWidget('https://localhost:9031');
+
+      authn.postPairingTargetRequired();
+
+      expect(document.querySelector('#submit').disabled).toBe(true);
     });
   });
 

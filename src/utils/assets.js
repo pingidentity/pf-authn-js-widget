@@ -3,7 +3,7 @@ export default class Assets {
 
   constructor(options) {
     this.logo = (options && options.logo) || 'https://assets.pingone.com/ux/ui-library/5.6.11/images/logo-pingidentity.png';
-    // P14C-88164: target application name displayed on authentication screens.
+    // Target application name displayed on authentication screens.
     // Two sources: the widget option (embed-level override) or the
     // targetApplicationName field the IK now returns on the OTP_REQUIRED /
     // PUSH_CONFIRMATION_WAITING / PUSH_CONFIRMATION_TIMED_OUT state models.

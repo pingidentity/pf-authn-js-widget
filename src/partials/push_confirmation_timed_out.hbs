@@ -44,6 +44,12 @@
             {{> forgot_device_link}}
             <div class="text-block" data-id="textblock">
               <div class="text-block--overflow-wrap">
+                {{!-- Cancel only when Change Method is absent — the two are
+                     mutually exclusive, mirroring the IK template's
+                     #if($canChangeDevice) Change Method #else Cancel. Cancel
+                     posts cancelAuthentication (ends the flow), NOT change
+                     device; the old back-arrow change-device affordance was
+                     removed by IK 4.2. --}}
                 {{#unless @root.canChangeDevice}}
                 <a tabindex="0" data-actionId="cancelAuthentication" target="_self" class="anchor">
                   Cancel</a>

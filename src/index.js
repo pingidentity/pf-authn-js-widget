@@ -954,9 +954,15 @@ export default class AuthnWidget {
   }
 
   showPingIdDesktopGen2ActivationError(errorCode) {
-    // Cancel the pairing and surface the error through the flow's error handling
+    // Cancel the pairing and surface the error to the user. The Authentication
+    // API's cancelDevicePairing carries no message (the HTML template flow
+    // posts deviceAuthErrorMessage alongside it — an HTML-path-only parameter),
+    // so attach the mapped message to the state the cancel lands on.
     console.log('PingID Desktop Gen2 activation failed: ' + errorCode);
-    this.store.dispatch('POST_FLOW', 'cancelDevicePairing', '{}');
+    const message = getGen2ErrorMessage(errorCode);
+    this.store.dispatch('POST_FLOW', 'cancelDevicePairing', '{}').then(() => {
+      this.store.dispatchErrors([message]);
+    });
   }
 
   postPingIdDesktopActivationRequired() {
@@ -1486,8 +1492,8 @@ export default class AuthnWidget {
   }
 
   registerMfaChangeDeviceEventHandler() {
-    // P14C-85737: the Change Method link is rendered conditionally
-    // (canChangeDevice), so guard the lookup.
+    // The Change Method link is rendered conditionally (canChangeDevice), so
+    // guard the lookup.
     const changeDevice = document.getElementById('changeDevice');
     if (changeDevice) {
       changeDevice.addEventListener('click', this.handleMfaDeviceChange);
@@ -2192,12 +2198,16 @@ export default class AuthnWidget {
     return count > 1;
   }
 
-  // P14C-85737: derive the Change Device / Forgot Device gating flags the IK
-  // templates compute. Paired devices exclude one-time (backup) devices;
-  // Change Method needs a choice to change to (paired > 1, or a single paired
-  // device in a manual-pairing flow); Forgot Your Device on auth screens
-  // applies to the single-paired-device-with-one-time-backup case, and on
-  // device selection the loose gate only needs one-time backup devices.
+  // Derive the Change Device / Forgot Device gating flags the IK templates
+  // compute. Paired devices exclude one-time (backup) devices; Change Method
+  // needs a choice to change to (paired > 1, or a single paired device in a
+  // manual-pairing flow); Forgot Your Device on auth screens applies to the
+  // single-paired-device-with-one-time-backup case, and on device selection
+  // the loose gate only needs one-time backup devices. changeDevicePermitted
+  // is treated as permitted when absent: older IK versions predate the field
+  // on some states and older widget releases rendered the change-device
+  // affordance unless the field was explicitly false — only an explicit false
+  // suppresses the link.
   static deriveDeviceGatingFlags(devices, changeDevicePermitted, manualPairing, backupAuthEnabled) {
     const list = Array.isArray(devices) ? devices : [];
     const pairedDevices = list.filter(device => device.isOneTimeDevice !== true);
@@ -2205,7 +2215,7 @@ export default class AuthnWidget {
     return {
       pairedDeviceCount: pairedDevices.length,
       oneTimeDeviceCount: oneTimeDevices.length,
-      canChangeDevice: changeDevicePermitted === true &&
+      canChangeDevice: changeDevicePermitted !== false &&
         (pairedDevices.length > 1 || (pairedDevices.length === 1 && manualPairing === true)),
       canForgotDevice: backupAuthEnabled === true &&
         pairedDevices.length === 1 && oneTimeDevices.length > 0,
@@ -2738,14 +2748,10 @@ export default class AuthnWidget {
 
   // Pre-populate / Pre-Populate and Restrict modes for the email/phone pairing
   // target screens: when the state carries allowedValue the field is already
-  // filled (and with readOnly, not editable), so enable the submit button up
-  // front — the normal input-event path never fires for a read-only field.
+  // filled (and with readOnly, not editable), so the input events that drive
+  // enableSubmit never fire — run the same gate once after render.
   postPairingTargetRequired() {
-    const input = document.getElementById('email') || document.getElementById('phone');
-    const submit = document.getElementById('submit');
-    if (input && input.value && submit && submit.disabled) {
-      submit.disabled = false;
-    }
+    this.enableSubmit();
   }
 
   registerCountryCodePickerHandler() {

@@ -1,7 +1,14 @@
-{{!-- P14C-85737: "Change Method" link, replacing the back-arrow button on
+{{!-- "Change Method" link, replacing the back-arrow button on
      authentication screens. Rendered when canChangeDevice is true (paired
      devices > 1, or paired == 1 with manualPairing) — computed at render time
      on the root state.
+
+     Note: canChangeDevice and Cancel are mutually exclusive on these screens —
+     the caller (e.g. push_confirmation_timed_out's retry branch) renders Cancel
+     only when the link is absent, mirroring the IK templates' #if($canChangeDevice)
+     Change Method #else Cancel structure. There is deliberately no back-arrow
+     button here (IK 4.2 removed it); the old back arrow posted a blank
+     selectDevice (unselect), which the Change Method link preserves.
 
      Default form: a self-contained text-block on its own line, used by the
      screens where the IK renders the link standalone (assertion-required,
@@ -13,6 +20,8 @@
      that render the anchor inside the nickname text-block with
      margin-left: 8px (otp-required, push-confirmation-waiting,
      push-confirmation-timed-out OTP branch). --}}
+{{!-- canChangeDevice/Cancel exclusivity: e.g. push_confirmation_timed_out.hbs
+     renders the Cancel anchor only {{#unless @root.canChangeDevice}}. --}}
 {{#if @root.canChangeDevice}}
 {{#if inline}}
 <a tabindex="0" id="changeDevice" data-id="change-method-link" target="_self" class="anchor"

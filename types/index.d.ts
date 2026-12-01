@@ -17,7 +17,7 @@ export interface IOptions {
   logo?: string,
   useActionParam?: boolean,
   deviceProfileScript?: string,
-  /** Display name of the application the user is authenticating to (P14C-88164).
+  /** Display name of the application the user is authenticating to.
    *  Rendered on authentication screens in place of the default device-type
    *  labels; overrides the targetApplicationName the IK returns in state. */
   targetApplicationName?: string
